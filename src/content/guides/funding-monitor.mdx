@@ -1,0 +1,315 @@
+---
+title: Build a funding monitor
+description: Page through Hyperliquid funding history, summarize it, and compare the live rate with Binance and Bybit.
+---
+
+The [quickstart](/quickstart) shows the funding rate right now. A single hour
+says little on its own: you want to know whether today's rate is high for that
+market, and whether Hyperliquid pays more or less than other venues. In this
+guide you build a small Node.js script that answers both questions.
+
+When you finish, this command:
+
+```bash
+node funding-monitor.mjs ETH 30
+```
+
+prints a 30-day summary and a cross-venue comparison. This is real output from
+the finished script:
+
+```text
+ETH: last 30 days (720 hourly payments)
+  mean hourly rate : 0.00050 %
+  mean APR         : 4.42 %
+  hours longs paid : 76 %
+Predicted next funding, annualized:
+  BinPerp    8.30 %
+  HlPerp     10.95 %
+  BybitPerp  9.10 %
+```
+
+## Before you begin
+
+- Node.js 18 or later (`node --version`).
+- The [quickstart](/quickstart) completed, so you know the request shape and
+  what an hourly rate means.
+
+## 1. Wrap the API call
+
+Every request goes to the same URL, so put it in one function. Read the body
+as text first: on some errors the API returns a non-JSON message, and you
+want to see it.
+
+```js
+const API_URL = 'https://api.hyperliquid.xyz/info';
+
+async function info(body) {
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (res.status === 500 && text === 'null' && body.coin) {
+    throw new Error(`Unknown coin "${body.coin}". Use the exact name from metaAndAssetCtxs, e.g. ETH (not eth or ETH-PERP).`);
+  }
+  if (!res.ok) {
+    throw new Error(`${body.type} failed with ${res.status}: ${text}`);
+  }
+  return JSON.parse(text);
+}
+```
+
+The special case for `500` with the body `null` is deliberate. That is what
+the API returns for a coin name it does not know, and the raw message gives no
+hint. See [Troubleshooting](#troubleshooting).
+
+## 2. Fetch the full history
+
+`fundingHistory` takes a `coin` and a `startTime` in milliseconds, and returns
+one record per hour:
+
+```json
+{ "coin": "ETH", "fundingRate": "0.0000125", "premium": "-0.0001010427", "time": 1796392800036 }
+```
+
+<Warning>
+  One call returns **at most 500 records**, about 20 days of hourly data. A
+  30-day request silently stops at 500. The official endpoint reference does
+  not mention this limit, so check for it yourself.
+</Warning>
+
+To get everything, keep requesting from the last timestamp you received.
+`startTime` is inclusive, so add 1 ms to avoid a duplicate row:
+
+```js
+const PAGE_LIMIT = 500;
+
+async function getFundingHistory(coin, startTime) {
+  const all = [];
+  let cursor = startTime;
+  while (true) {
+    const page = await info({ type: 'fundingHistory', coin, startTime: cursor });
+    all.push(...page);
+    if (page.length < PAGE_LIMIT) break;
+    cursor = page[page.length - 1].time + 1;
+  }
+  return all;
+}
+```
+
+For 30 days this makes two calls and returns 720 records.
+
+## 3. Summarize it
+
+The mean hourly rate, annualized, tells you what holding a short would have
+earned. The share of positive hours tells you how consistently longs paid.
+
+```js
+const HOURS_PER_YEAR = 24 * 365;
+
+function summarize(history) {
+  const rates = history.map((h) => Number(h.fundingRate));
+  const mean = rates.reduce((sum, r) => sum + r, 0) / rates.length;
+  return {
+    hours: rates.length,
+    meanHourlyPct: mean * 100,
+    meanAprPct: mean * HOURS_PER_YEAR * 100,
+    positiveShare: rates.filter((r) => r > 0).length / rates.length,
+  };
+}
+```
+
+In the example output, ETH averaged 4.42% APR while the current rate is
+10.95%: funding is running well above its 30-day average.
+
+## 4. Compare venues
+
+`predictedFundings` returns the next expected funding rate on Hyperliquid
+(`HlPerp`), Binance (`BinPerp`), and Bybit (`BybitPerp`) for each coin:
+
+```json
+["ETH", [
+  ["BinPerp",   { "fundingRate": "0.00007579",    "nextFundingTime": 1796400000000, "fundingIntervalHours": 8 }],
+  ["HlPerp",    { "fundingRate": "-0.0000088938", "nextFundingTime": 1796396400000, "fundingIntervalHours": 1 }],
+  ["BybitPerp", { "fundingRate": "0.0000831",     "nextFundingTime": 1796400000000, "fundingIntervalHours": 8 }]
+]]
+```
+
+These rates are **per settlement interval**, not per hour. Binance's
+0.0000758 every 8 hours is smaller per hour than it looks next to
+Hyperliquid's hourly rate. Divide by `fundingIntervalHours` before comparing:
+
+```js
+async function compareVenues(coin) {
+  const all = await info({ type: 'predictedFundings' });
+  const entry = all.find(([name]) => name === coin);
+  if (!entry) return null;
+  const out = {};
+  for (const [venue, data] of entry[1]) {
+    if (!data) continue; // a venue may not list this coin
+    const hours = data.fundingIntervalHours ?? (venue === 'HlPerp' ? 1 : 8);
+    out[venue] = (Number(data.fundingRate) / hours) * HOURS_PER_YEAR * 100;
+  }
+  return out; // annualized %, per venue
+}
+```
+
+<Note>
+  The official example response does not show `fundingIntervalHours`, but live
+  responses include it. The fallback of 8 hours covers older responses. Also,
+  some venue entries are `null` (for 53 of 235 coins when this guide was
+  written) because that exchange does not list the coin. The `continue` skips them.
+</Note>
+
+## 5. Run the complete script
+
+Save the full script as `funding-monitor.mjs`:
+
+```js title="funding-monitor.mjs" expandable
+// funding-monitor.mjs
+// Summarizes a coin's funding history on Hyperliquid and compares the current
+// Hyperliquid rate with Binance and Bybit, normalized to an hourly rate.
+// Requires Node.js 18+. No API key, no dependencies.
+// Run: node funding-monitor.mjs ETH 30   (coin, days of history)
+
+const API_URL = 'https://api.hyperliquid.xyz/info';
+const HOURS_PER_YEAR = 24 * 365;
+const PAGE_LIMIT = 500; // fundingHistory returns at most 500 rows per call
+
+async function info(body) {
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (res.status === 500 && text === 'null' && body.coin) {
+    throw new Error(`Unknown coin "${body.coin}". Use the exact name from metaAndAssetCtxs, e.g. ETH (not eth or ETH-PERP).`);
+  }
+  if (!res.ok) {
+    throw new Error(`${body.type} failed with ${res.status}: ${text}`);
+  }
+  return JSON.parse(text);
+}
+
+// Fetch every hourly funding record between startTime and now.
+// One call returns at most 500 rows, so page forward from the last timestamp.
+export async function getFundingHistory(coin, startTime) {
+  const all = [];
+  let cursor = startTime;
+  while (true) {
+    const page = await info({ type: 'fundingHistory', coin, startTime: cursor });
+    all.push(...page);
+    if (page.length < PAGE_LIMIT) break;
+    cursor = page[page.length - 1].time + 1; // startTime is inclusive
+  }
+  return all;
+}
+
+export function summarize(history) {
+  const rates = history.map((h) => Number(h.fundingRate));
+  const mean = rates.reduce((sum, r) => sum + r, 0) / rates.length;
+  return {
+    hours: rates.length,
+    meanHourlyPct: mean * 100,
+    meanAprPct: mean * HOURS_PER_YEAR * 100,
+    positiveShare: rates.filter((r) => r > 0).length / rates.length,
+  };
+}
+
+// predictedFundings returns [coin, [[venue, {fundingRate, nextFundingTime,
+// fundingIntervalHours}], ...]]. Venues settle on different intervals
+// (Hyperliquid hourly, Binance/Bybit often 4h or 8h), so divide by the
+// interval before comparing.
+export async function compareVenues(coin) {
+  const all = await info({ type: 'predictedFundings' });
+  const entry = all.find(([name]) => name === coin);
+  if (!entry) return null;
+  const out = {};
+  for (const [venue, data] of entry[1]) {
+    if (!data) continue; // a venue may not list this coin
+    const hours = data.fundingIntervalHours ?? (venue === 'HlPerp' ? 1 : 8);
+    out[venue] = (Number(data.fundingRate) / hours) * HOURS_PER_YEAR * 100;
+  }
+  return out; // annualized %, per venue
+}
+
+async function main() {
+  const coin = process.argv[2] ?? 'ETH';
+  const days = Number(process.argv[3] ?? 30);
+  const startTime = Date.now() - days * 24 * 60 * 60 * 1000;
+
+  const history = await getFundingHistory(coin, startTime);
+  if (history.length === 0) {
+    console.log(`No funding records for ${coin} in the last ${days} days.`);
+    return;
+  }
+  const s = summarize(history);
+  console.log(`${coin}: last ${days} days (${s.hours} hourly payments)`);
+  console.log(`  mean hourly rate : ${s.meanHourlyPct.toFixed(5)} %`);
+  console.log(`  mean APR         : ${s.meanAprPct.toFixed(2)} %`);
+  console.log(`  hours longs paid : ${(s.positiveShare * 100).toFixed(0)} %`);
+
+  const venues = await compareVenues(coin);
+  if (venues) {
+    console.log('Predicted next funding, annualized:');
+    for (const [venue, apr] of Object.entries(venues)) {
+      console.log(`  ${venue.padEnd(10)} ${apr.toFixed(2)} %`);
+    }
+  }
+}
+
+if (typeof process !== 'undefined' && process.argv?.[1]?.endsWith('funding-monitor.mjs')) {
+  main().catch((err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+}
+```
+
+Run it with a coin and a number of days:
+
+```bash
+node funding-monitor.mjs ETH 30
+node funding-monitor.mjs BTC 60
+```
+
+You should see the summary and venue table shown at the top of this page.
+
+## Turn it into an alert
+
+The functions are exported, so you can import them into a scheduled job. A
+simple rule is to alert when the live rate is far from its recent average:
+
+```js
+import { getFundingHistory, summarize, compareVenues } from './funding-monitor.mjs';
+
+const s = summarize(await getFundingHistory('ETH', Date.now() - 7 * 86_400_000));
+const live = (await compareVenues('ETH')).HlPerp;
+if (Math.abs(live - s.meanAprPct) > 20) {
+  console.log(`ETH funding ${live.toFixed(1)}% APR vs 7-day mean ${s.meanAprPct.toFixed(1)}%`);
+}
+```
+
+Run it hourly with cron or any scheduler, since Hyperliquid settles funding every hour.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `415 Expected request with Content-Type: application/json` | Missing header | Send `Content-Type: application/json` on every request. |
+| `422 Failed to deserialize the JSON body into the target type` | A required field is missing or has the wrong type, most often `startTime` sent as a string or left out | Send `startTime` as a number, e.g. `Date.now() - 86_400_000`. |
+| History starts in May 2023 no matter what you ask for | `startTime` was sent in **seconds** instead of milliseconds. The API accepts it and returns the oldest records | Use milliseconds: `Date.now()`, not `Date.now() / 1000`. |
+| `500` with body `null` | Unknown coin name | Coin names are case-sensitive and have no suffix: `ETH`, not `eth` or `ETH-PERP`. Copy names from `metaAndAssetCtxs`. |
+| History stops after about 20 days | 500-record cap per response | Paginate as in [step 2](#2-fetch-the-full-history). |
+| Venue comparison looks wrong by about 8× | Comparing per-interval rates | Divide by `fundingIntervalHours` as in [step 4](#4-compare-venues). |
+| `TypeError: Cannot read properties of null` in venue code | The venue does not list that coin | Skip `null` entries. |
+| A recent `startTime` returns `[]` | No settlement yet in that window | Funding settles on the hour. Use a window of at least one hour. |
+| Requests start failing under load | Rate limiting | Space out requests and cache `predictedFundings` (one call covers every coin). See Hyperliquid's [rate limits](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits). |
+
+## Related
+
+- [Introduction](/introduction): how to read a funding rate correctly.
+- [Hyperliquid funding mechanics](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/funding): the official formula and cap.
+- [Info endpoint reference](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals): every perpetuals request type.

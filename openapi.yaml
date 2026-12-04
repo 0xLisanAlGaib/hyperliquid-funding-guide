@@ -1,43 +1,29 @@
 openapi: 3.1.0
 info:
-  title: Sample Posts API
+  title: Hyperliquid Info API (funding subset)
   version: 1.0.0
   description: >-
-    A working sample backed by the public JSONPlaceholder service, so every
-    request in this reference returns a live response you can inspect. Replace
-    this file with the OpenAPI specification for the API your readers use.
+    The three Info API request types used in this guide. Every request is a
+    POST to /info with a JSON body; the `type` field selects the data. This is
+    an unofficial, partial description written for this guide. The full,
+    authoritative reference is
+    https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals
 servers:
-  - url: https://jsonplaceholder.typicode.com
-    description: Live demo server
+  - url: https://api.hyperliquid.xyz
+    description: Hyperliquid mainnet
 tags:
-  - name: Posts
-    description: Create and read example posts.
-  - name: Users
-    description: Look up the example authors behind each post.
+  - name: Funding
+    description: Current, historical, and predicted funding rates.
 paths:
-  /posts:
-    get:
-      operationId: listPosts
-      tags: [Posts]
-      summary: List posts
-      description: Return every post. Real APIs would paginate a list this size.
-      responses:
-        '200':
-          description: All posts.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Post'
+  /info#metaAndAssetCtxs:
     post:
-      operationId: createPost
-      tags: [Posts]
-      summary: Create a post
+      operationId: metaAndAssetCtxs
+      tags: [Funding]
+      summary: Current funding for every perp
       description: >-
-        Create a post and receive it back with a generated id. The demo server
-        accepts the write and echoes the result without storing it, so you can
-        try requests freely.
+        Returns a two-element array. Element 0 is market metadata
+        (`universe`); element 1 is a list of live asset contexts in the same
+        order. `funding` is the hourly rate as a decimal string.
       requestBody:
         required: true
         content:
@@ -45,102 +31,114 @@ paths:
             schema:
               type: object
               properties:
-                title:
+                type:
                   type: string
-                  example: Hello from the API playground
-                body:
+                  enum: [metaAndAssetCtxs]
+                  example: metaAndAssetCtxs
+              required: [type]
+      responses:
+        '200':
+          description: '[meta, assetContexts]'
+          content:
+            application/json:
+              schema:
+                type: array
+                minItems: 2
+                maxItems: 2
+        '415':
+          description: 'Missing Content-Type: application/json header.'
+  /info#fundingHistory:
+    post:
+      operationId: fundingHistory
+      tags: [Funding]
+      summary: Funding history for one coin
+      description: >-
+        Returns hourly funding records from `startTime` (inclusive) to
+        `endTime` or now. At most 500 records per response; page forward from
+        the last `time` + 1. An unknown coin returns HTTP 500 with body `null`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
                   type: string
-                  example: This request runs against a live server.
-                userId:
+                  enum: [fundingHistory]
+                  example: fundingHistory
+                coin:
+                  type: string
+                  description: Case-sensitive coin name from metaAndAssetCtxs, e.g. ETH.
+                  example: ETH
+                startTime:
                   type: integer
-                  example: 1
-              required: [title, body, userId]
-      responses:
-        '201':
-          description: The created post, including its generated id.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Post'
-  /posts/{id}:
-    get:
-      operationId: getPost
-      tags: [Posts]
-      summary: Get a post
-      description: Return one post by id. Ids 1–100 exist on the demo server.
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: The post id.
-          schema:
-            type: integer
-            minimum: 1
-            example: 1
+                  description: Start time in milliseconds since epoch, inclusive.
+                  example: 1796385600000
+                endTime:
+                  type: integer
+                  description: End time in milliseconds, inclusive. Defaults to now.
+                  example: 1796396400000
+              required: [type, coin, startTime]
       responses:
         '200':
-          description: The requested post.
+          description: Hourly funding records.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Post'
-        '404':
-          description: No post has this id.
-  /users/{id}:
-    get:
-      operationId: getUser
-      tags: [Users]
-      summary: Get a user
-      description: Return the profile of an example author. Ids 1–10 exist.
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: The user id.
-          schema:
-            type: integer
-            minimum: 1
-            example: 1
+                type: array
+                maxItems: 500
+                items:
+                  $ref: '#/components/schemas/FundingRecord'
+        '422':
+          description: Missing field or wrong type, e.g. `startTime` sent as a string.
+        '500':
+          description: Unknown coin. Body is `null`.
+  /info#predictedFundings:
+    post:
+      operationId: predictedFundings
+      tags: [Funding]
+      summary: Predicted funding across venues
+      description: >-
+        Returns `[coin, [[venue, prediction | null], ...]]` for every coin.
+        Venues are HlPerp, BinPerp, and BybitPerp. Rates are per
+        `fundingIntervalHours`, so divide before comparing venues.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum: [predictedFundings]
+                  example: predictedFundings
+              required: [type]
       responses:
         '200':
-          description: The requested user.
+          description: Predictions per coin and venue.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
-        '404':
-          description: No user has this id.
+                type: array
 components:
   schemas:
-    Post:
+    FundingRecord:
       type: object
       properties:
-        id:
+        coin:
+          type: string
+          example: ETH
+        fundingRate:
+          type: string
+          description: Hourly rate as a decimal string. Positive means longs pay shorts.
+          example: '0.0000125'
+        premium:
+          type: string
+          example: '-0.0001010427'
+        time:
           type: integer
-          example: 1
-        userId:
-          type: integer
-          example: 1
-        title:
-          type: string
-          example: Hello from the API playground
-        body:
-          type: string
-          example: This request runs against a live server.
-      required: [id, userId, title, body]
-    User:
-      type: object
-      properties:
-        id:
-          type: integer
-          example: 1
-        name:
-          type: string
-          example: Leanne Graham
-        username:
-          type: string
-          example: Bret
-        email:
-          type: string
-          example: Sincere@april.biz
-      required: [id, name, username, email]
+          description: Settlement time in milliseconds.
+          example: 1796392800036
+      required: [coin, fundingRate, premium, time]

@@ -1,45 +1,77 @@
 ---
 title: Introduction
-description: Give readers a clear path from their first question to a result they can verify.
+description: Read Hyperliquid perpetual funding rates from the public API, with no key and no SDK.
 mode: home
 ---
 
 <Hero
-  title="Build documentation around the reader"
-  subtitle="Start with a useful first result, organize what follows, and publish every format from one reviewable source."
-  primaryLabel="Get started"
+  title="Hyperliquid funding rates, from first request to monitor"
+  subtitle="A practical guide to the public Info API endpoints that expose current, historical, and cross-venue funding rates."
+  primaryLabel="Run the quickstart"
   primaryHref="/quickstart"
-  secondaryLabel="Publish your docs"
-  secondaryHref="/guides/create-a-site"
+  secondaryLabel="Build a funding monitor"
+  secondaryHref="/guides/funding-monitor"
 />
 
-## Build the reader journey
+<Note>
+  This is an independent, community-written guide. It is not affiliated with or
+  endorsed by Hyperliquid. The authoritative API reference is the
+  [Hyperliquid docs](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals).
+</Note>
 
-Begin with the task that brings most readers to your documentation, then make
-the next useful step obvious.
+## What this guide covers
+
+Hyperliquid is a perpetual futures exchange. Every hour, traders on one side of
+each perp market pay traders on the other side a **funding payment** that keeps
+the perp price close to the spot (oracle) price. Funding is the main input for
+basis and funding-rate arbitrage strategies, and a useful signal of positioning.
+
+Hyperliquid publishes funding data through one public endpoint,
+`POST https://api.hyperliquid.xyz/info`. You select the data with a `type` field
+in the JSON body. This guide uses three types:
+
+| `type` | Returns | Used in |
+| --- | --- | --- |
+| `metaAndAssetCtxs` | Every perp market with its current funding rate, mark price, and open interest | [Quickstart](/quickstart) |
+| `fundingHistory` | Hourly funding payments for one coin since a start time | [Funding monitor](/guides/funding-monitor) |
+| `predictedFundings` | Next predicted funding on Hyperliquid, Binance, and Bybit | [Funding monitor](/guides/funding-monitor) |
+
+No account, API key, or wallet is needed to read this data.
+
+## Who it is for
+
+- **Bot and backend developers** who need funding data in a trading or alerting system.
+- **Quant and research developers** pulling history for backtests.
+- **Analysts** who want to compare Hyperliquid funding with centralized exchanges.
+
+You should be comfortable running a command in a terminal and reading JSON.
+The examples use `curl` and plain Node.js 18+ with no dependencies.
+
+## Read a funding rate correctly
+
+Three details cause most mistakes with this data:
+
+1. **Rates are hourly decimals.** A `funding` value of `"0.0000125"` means
+   0.00125% of position notional, paid every hour. To annualize, multiply by
+   `24 * 365`: 0.0000125 × 8,760 ≈ 10.95% APR.
+2. **Positive means longs pay shorts.** Negative means shorts pay longs.
+3. **Numbers are strings.** The API returns decimals as strings to keep
+   precision. Convert them with `Number()` (or a decimal library) before doing math.
+
+<Tip>
+  Many markets sit at exactly `0.0000125`. That is Hyperliquid's fixed interest
+  component (0.01% per 8 hours, paid hourly), which applies when the perp
+  premium is near zero. A rate at that value means the market is close to
+  balanced, not that data is missing.
+</Tip>
+
+## Next steps
 
 <CardGroup cols="2">
-  <Card title="Write your quickstart" icon="party-horn" href="/quickstart">
-    Turn prerequisites, setup, one realistic task, and verification into a short path.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get current funding for every market and rank the top 10 by APR in about five minutes.
   </Card>
-  <Card title="Organize your navigation" icon="grid-round" href="/customization">
-    Group related tasks and references around how people use your product.
-  </Card>
-  <Card title="Document your API" icon="code-simple" href="/api">
-    Replace `openapi.yaml` to publish browsable endpoint docs with a live playground.
-  </Card>
-  <Card title="Learn the Thally workflow" icon="wrench" href="/guides/create-a-site">
-    Create, publish, and update sites from the Cloud dashboard, the CLI, or your AI tools.
+  <Card title="Build a funding monitor" icon="chart-line" href="/guides/funding-monitor">
+    Page through funding history, compare venues, and handle the errors you will hit.
   </Card>
 </CardGroup>
-
-## Publish from one source
-
-Thally turns the same reviewed content into HTML, search, agent discovery files,
-Markdown mirrors, and a read-only MCP surface — so people and AI tools read the
-same, current answer. Add only the locales your readers need.
-
-<Note type="info" title="Start with the product, not the template">
-  Replace this page with the questions, terminology, and workflows your readers
-  already use. Keep `docs.json` focused on the path between those tasks.
-</Note>

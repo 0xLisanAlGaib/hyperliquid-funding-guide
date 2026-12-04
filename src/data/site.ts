@@ -177,12 +177,12 @@ const templateSiteConfig: SiteConfig = {
 export const siteConfig: SiteConfig = {
   ...templateSiteConfig,
   name: "Hyperliquid Funding Guide",
-  description: "Funding monitor on Hyperliquid",
+  description: "An independent developer guide to reading Hyperliquid perpetual funding rates from the public Info API.",
   repoUrl: "https://github.com/0xLisanAlGaib/hyperliquid-funding-guide",
   links: [
     { label: "Get started", href: "/quickstart" },
-    { label: "Support", href: "https://github.com/0xLisanAlGaib/hyperliquid-funding-guide/issues/new" },
+    { label: "Build a monitor", href: "/guides/funding-monitor" },
+    { label: "Hyperliquid API docs", href: "https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api" },
     { label: "GitHub", href: "https://github.com/0xLisanAlGaib/hyperliquid-funding-guide" },
-    { label: "Changelog", href: "/changelog" },
   ],
 };

@@ -1,47 +1,166 @@
 ---
 title: Quickstart
-description: Guide a new reader through one useful workflow and show them how to verify it.
+description: Fetch the current funding rate for every Hyperliquid perp and rank the top 10 by annualized rate.
 ---
 
-A strong quickstart produces one meaningful result. Replace the placeholders
-below with the shortest supported path for your product.
+In about five minutes you will make your first request to the Hyperliquid Info
+API, read one market's funding rate, then run a short script that ranks every
+liquid perp market by annualized funding.
 
 ## Before you begin
 
-List only the requirements needed for this workflow:
+- A terminal with `curl`. `jq` is optional but makes the JSON readable
+  (`brew install jq` or `sudo apt install jq`).
+- Node.js 18 or later for step 3. Check with `node --version`.
 
-- An account or credential, when required
-- A supported runtime, device, browser, or operating system
-- Permission to create or change the resource used in the example
+You do not need an account, an API key, or a wallet.
 
 <Steps>
-  <Step title="Install the required tool">
-    Give readers one recommended installation command.
+  <Step title="Make your first request">
+    Every Info API call is a `POST` to the same URL. The `type` field in the
+    body picks the data. `metaAndAssetCtxs` returns all perp markets with their
+    live state.
 
     ```bash
-    npm install your-package
+    curl -s https://api.hyperliquid.xyz/info \
+      -H 'Content-Type: application/json' \
+      -d '{"type": "metaAndAssetCtxs"}' | head -c 400
+    ```
+
+    The response is a two-element array. The first element holds market
+    metadata (`universe`), the second holds live values. Index `i` in one
+    matches index `i` in the other:
+
+    ```json
+    [
+      { "universe": [ { "name": "BTC", "szDecimals": 5, "maxLeverage": 40, ... }, ... ] },
+      [ { "funding": "0.0000125", "markPx": "51658.0", "openInterest": "43500.78", ... }, ... ]
+    ]
     ```
   </Step>
-  <Step title="Add the minimum configuration">
-    Include only the values needed for the first successful run.
+
+  <Step title="Read one market's funding rate">
+    Pair the two arrays and select ETH with `jq`:
 
     ```bash
-    your-cli init
+    curl -s https://api.hyperliquid.xyz/info \
+      -H 'Content-Type: application/json' \
+      -d '{"type": "metaAndAssetCtxs"}' \
+    | jq '[.[0].universe, .[1]] | transpose
+          | map(select(.[0].name == "ETH"))[0]
+          | {coin: .[0].name, funding: .[1].funding, markPx: .[1].markPx, openInterest: .[1].openInterest}'
     ```
+
+    You should see something like this (your values will differ):
+
+    ```json
+    {
+      "coin": "ETH",
+      "funding": "0.0000125",
+      "markPx": "1565.5",
+      "openInterest": "792867.9677999998"
+    }
+    ```
+
+    `funding` is the rate paid this hour as a decimal: 0.0000125 is 0.00125%
+    per hour, or about 10.95% a year. `openInterest` is in coins, not dollars.
   </Step>
-  <Step title="Complete the first task">
-    Use a realistic example that produces an observable result.
+
+  <Step title="Rank every market by annualized funding">
+    Save this as `top-funding.mjs`. It annualizes each hourly rate, converts
+    open interest to dollars, drops delisted and thin markets, and prints the
+    top 10.
+
+    ```js title="top-funding.mjs"
+    const API_URL = 'https://api.hyperliquid.xyz/info';
+    const MIN_OPEN_INTEREST_USD = 1_000_000; // skip thin markets where funding is noisy
+
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'metaAndAssetCtxs' }),
+    });
+    if (!res.ok) {
+      throw new Error(`Hyperliquid API returned ${res.status}: ${await res.text()}`);
+    }
+
+    // [meta, assetContexts]: meta.universe[i] and assetCtxs[i] are the same market.
+    const [meta, assetCtxs] = await res.json();
+
+    const rows = meta.universe
+      .map((asset, i) => {
+        const ctx = assetCtxs[i];
+        const hourly = Number(ctx.funding); // decimal rate paid every hour
+        return {
+          coin: asset.name,
+          delisted: asset.isDelisted === true,
+          hourlyPct: hourly * 100,
+          aprPct: hourly * 24 * 365 * 100,
+          openInterestUsd: Number(ctx.openInterest) * Number(ctx.markPx),
+        };
+      })
+      .filter((r) => !r.delisted && r.openInterestUsd >= MIN_OPEN_INTEREST_USD)
+      .sort((a, b) => b.aprPct - a.aprPct)
+      .slice(0, 10);
+
+    console.table(
+      rows.map((r) => ({
+        coin: r.coin,
+        'hourly %': r.hourlyPct.toFixed(4),
+        'APR %': r.aprPct.toFixed(2),
+        'open interest ($M)': (r.openInterestUsd / 1e6).toFixed(1),
+      })),
+    );
+    ```
+
+    Run it:
 
     ```bash
-    your-cli start
+    node top-funding.mjs
     ```
   </Step>
+
   <Step title="Verify the result">
-    State exactly what the reader should see and how to recover when it does not appear.
+    You should see a table with 10 rows, sorted by `APR %`, highest first.
+    Your coins and numbers will differ. This is real output, trimmed to four rows:
+
+    ```text
+    ┌─────────┬────────┬──────────┬──────────┬────────────────────┐
+    │ (index) │ coin   │ hourly % │ APR %    │ open interest ($M) │
+    ├─────────┼────────┼──────────┼──────────┼────────────────────┤
+    │ 0       │ 'XTEN' │ '0.1024' │ '897.07' │ '6.6'              │
+    │ 1       │ 'XMR'  │ '0.0023' │ '20.18'  │ '37.2'             │
+    │ 2       │ 'DYDX' │ '0.0013' │ '10.95'  │ '1.1'              │
+    │ 3       │ 'SOL'  │ '0.0013' │ '10.95'  │ '282.7'            │
+    └─────────┴────────┴──────────┴──────────┴────────────────────┘
+    ```
+
+    An outlier with a very high APR is normal: a small, one-sided market can
+    pay a few percent a day (0.1024% an hour is about 2.5% a day). Many rows at exactly `10.95` are markets paying
+    only the base interest rate, described in the [introduction](/introduction#read-a-funding-rate-correctly).
   </Step>
 </Steps>
 
-## Choose the next task
+## If something goes wrong
 
-Link to the guide that naturally follows this result. Avoid ending the reader’s
-journey with a generic list of every feature.
+<AccordionGroup>
+  <Accordion title="415: Expected request with `Content-Type: application/json`">
+    The API rejects bodies without a JSON content type. Add
+    `-H 'Content-Type: application/json'` to `curl`, or the `headers` option to `fetch`.
+  </Accordion>
+  <Accordion title="`fetch is not defined` or `await is only valid in async functions`">
+    You are on Node.js 16 or older, or the file ends in `.js` inside a CommonJS
+    project. Upgrade to Node.js 18+ and keep the `.mjs` extension so top-level
+    `await` works.
+  </Accordion>
+  <Accordion title="The table is empty">
+    Lower `MIN_OPEN_INTEREST_USD`. If it is still empty, print `meta.universe.length`
+    to confirm the request returned markets.
+  </Accordion>
+</AccordionGroup>
+
+## Next step
+
+Current rates tell you where funding is now. To know whether a rate is
+unusual, you need history. [Build a funding monitor](/guides/funding-monitor)
+next.
