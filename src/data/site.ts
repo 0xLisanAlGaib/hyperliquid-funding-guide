@@ -181,8 +181,8 @@ export const siteConfig: SiteConfig = {
   repoUrl: "https://github.com/0xLisanAlGaib/hyperliquid-funding-guide",
   links: [
     { label: "Get started", href: "/quickstart" },
-    { label: "Build a monitor", href: "/guides/funding-monitor" },
-    { label: "Hyperliquid API docs", href: "https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api" },
+    { label: "Support", href: "https://github.com/0xLisanAlGaib/hyperliquid-funding-guide/issues/new" },
     { label: "GitHub", href: "https://github.com/0xLisanAlGaib/hyperliquid-funding-guide" },
+    { label: "Changelog", href: "/changelog" },
   ],
 };
