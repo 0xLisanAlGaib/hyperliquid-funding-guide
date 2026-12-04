@@ -1,74 +1,94 @@
-# Documentation project instructions
+# AGENTS.md: Hyperliquid Funding Guide
 
-## Repository role
+Instructions for AI agents that need to **get funding-rate data from
+Hyperliquid's public Info API**. Human docs: https://hl-funding.thally.app.
+Independent guide, not affiliated with Hyperliquid. All facts below were
+tested against the live API on 2026-12-04.
 
-Thally has three distinct repositories. `thallylabs/thally` is the only
-authored source for the open-source runtime and toolchain,
-`thallylabs/starter` is this complete customer-ready template, and
-`thallylabs/thally-cloud` is the private control plane.
+## The API in one paragraph
 
-The sole production architecture authority is
-[`thally-cloud/ARCHITECTURE.md`](https://github.com/thallylabs/thally-cloud/blob/main/ARCHITECTURE.md).
-That repository is private; this file defines only starter-local ownership and
-workflow rules. Do not create another architecture document here.
+Every call is `POST https://api.hyperliquid.xyz/info` with header
+`Content-Type: application/json` and a JSON body whose `type` field selects
+the data. No API key, account, or wallet. Responses are JSON. Decimal values
+are **strings**: convert with `Number()` before doing math.
 
-Runtime-owned files are a generated snapshot, not a second implementation.
-Never hand-apply a runtime fix here. In `thallylabs/starter`, run the **Sync
-Thally runtime** workflow, review its generated pull request, and let CI prove
-that the snapshot matches the exact runtime commit in `starter-release.json`.
-That generator is restricted to the canonical template repository. Customer
-repositories use **Update Thally framework** to open a reviewed update pull
-request from a published scaffold release. It checks weekly on Tuesday at
-03:43 UTC and also supports manual dispatch. An existing matching update PR
-is retained; customer PRs are never merged automatically. The workflow requires a published
-CLI with `--require-complete` support and stops before changes when that
-capability is unavailable. For local updates, use the ownership-aware
-`npm run starter:update` command, reviewing its dry-run plan
-and resolving framework or package conflicts before applying. Never run the
-snapshot generator against a customer tree or replace only its manifest.
+## Tasks
 
-Before placing a feature, trace the actual creation or request path in code and
-identify the deployed artifact. Do not infer ownership from repository names
-or an outdated planning document.
+| Goal | Body | Response shape | Full walkthrough |
+| --- | --- | --- | --- |
+| Current funding, price, open interest for every perp | `{"type":"metaAndAssetCtxs"}` | `[meta, ctxs]`; `meta.universe[i]` ↔ `ctxs[i]` | https://hl-funding.thally.app/quickstart.md |
+| Hourly funding history for one coin | `{"type":"fundingHistory","coin":"ETH","startTime":<ms>}` (optional `endTime`) | `[{coin, fundingRate, premium, time}]`, oldest first | https://hl-funding.thally.app/guides/funding-monitor.md |
+| Next predicted funding on Hyperliquid, Binance, Bybit | `{"type":"predictedFundings"}` | `[[coin, [[venue, {fundingRate, nextFundingTime, fundingIntervalHours} \| null], ...]], ...]` | https://hl-funding.thally.app/guides/funding-monitor.md |
 
-Package versions, scaffold releases, managed site releases, and Cloud platform
-releases are separate identities. A starter synchronization does not itself
-upgrade an existing site or move a production release pointer.
+Runnable Node.js 18+ scripts (no dependencies):
+- https://raw.githubusercontent.com/0xLisanAlGaib/hyperliquid-funding-guide/main/examples/top-funding.mjs
+- https://raw.githubusercontent.com/0xLisanAlGaib/hyperliquid-funding-guide/main/examples/funding-monitor.mjs
+  (exports `getFundingHistory`, `summarize`, `compareVenues`; CLI: `node funding-monitor.mjs ETH 30`)
 
-## Project boundaries
+## Rules that prevent wrong answers
 
-- Pages are MDX files in `src/content/`.
-- Navigation and portable product features are configured in `docs.json`.
-- Site identity and versioned brand defaults live in `src/data/site.ts`.
-- `starter-release.json` and runtime-owned paths listed in it are
-  machine-managed; do not hand-edit them.
-- Runtime changes belong in `thallylabs/thally` and arrive here only through
-  the generated synchronization pull request.
-- Starter-owned seed content and portable defaults are authored here. Paid
-  service internals remain in `thallylabs/thally-cloud`.
-- Never place credentials in source files. Use `.env.local` locally and secret
-  storage in the deployment platform.
+1. **Units.** `funding` / `fundingRate` on Hyperliquid is a decimal paid
+   **every hour**. Annualized % = `rate * 24 * 365 * 100`. Positive means
+   longs pay shorts.
+2. **Base rate.** `0.0000125` (≈10.95% APR) is Hyperliquid's fixed interest
+   component. Many markets sit exactly there; it is not missing data.
+3. **Other venues settle on intervals.** For `predictedFundings`, divide each
+   `fundingRate` by `fundingIntervalHours` before comparing venues. Intervals
+   vary by coin (Binance and Bybit use 1, 4 or 8 hours; mostly 4), so never
+   assume one. Skip `null` venue entries (that exchange doesn't list the coin)
+   and entries without `fundingIntervalHours`.
+4. **Which rate.** Current rate per market: `metaAndAssetCtxs` `funding`.
+   Cross-venue comparison: `predictedFundings`. Rates actually paid:
+   `fundingHistory`. The two live values can differ slightly; use one source
+   per calculation.
+5. **Pagination.** `fundingHistory` returns **at most 500 records** per call.
+   If you get exactly 500, request again with `startTime = last.time + 1`
+   until a page has fewer than 500.
+6. **Time is milliseconds.** A `startTime` in seconds is accepted silently
+   and returns data from May 2023. Use `Date.now() - days * 86_400_000`.
+7. **Coin names** are case-sensitive with no suffix: `ETH`, not `eth` or
+   `ETH-PERP`. Take names from `metaAndAssetCtxs` `universe[i].name`; skip
+   entries with `isDelisted: true`.
+8. **Open interest** is in coins. USD = `openInterest * markPx`.
 
-## Writing standards
+## Verify your result
 
-- Address the reader as “you” and use active voice.
-- Lead with the outcome, then state prerequisites and the shortest working path.
-- Use sentence-case headings and concise paragraphs.
-- Format commands, files, configuration keys, and code with backticks.
-- Tell readers what success looks like and link the next useful task.
-- Keep advanced or optional paths outside the primary workflow.
+- `metaAndAssetCtxs`: `meta.universe.length === ctxs.length`.
+- 30 days of `fundingHistory` = 720 records (two calls).
+- Sanity anchor: a market at the base rate annualizes to 10.95%. If BTC or
+  ETH shows ~1095% or ~0.1095%, the ×100 step is wrong. Small, one-sided
+  markets can legitimately exceed several hundred percent.
 
-## Content model
+## Errors
 
-- Every page needs `title` and `description` frontmatter.
-- Keep page slugs stable once published.
-- Add pages to `docs.json`; do not leave useful pages orphaned.
-- Update `openapi.yaml` when API behavior changes.
-- Run `npm run check -- --ci`, or install the pinned CI tooling with
-  `npm ci --ignore-scripts --prefix .github/thally-tooling` and run
-  `.github/thally-tooling/node_modules/.bin/thally check --ci .`, `npm run typecheck`,
-  and `npm run build` before publishing.
+| Response | Cause | Fix |
+| --- | --- | --- |
+| `415 Expected request with Content-Type: application/json` | Missing header | Add the header |
+| `422 Failed to deserialize the JSON body…` | Missing `startTime`, or sent as string | Send an integer in ms |
+| `500` with body `null` | Unknown coin name | Use exact name from `universe` |
+| `200 []` | Window shorter than one settlement | Use at least one hour |
+| Throttled under load | 1200 weight/minute budget; most info calls cost 20, `fundingHistory` more per 20 records | Cache all-market calls; space out history pages |
 
-## Product context
+## Read more programmatically
 
-<!-- Add canonical terminology, audience details, and content boundaries here. -->
+- Index: https://hl-funding.thally.app/llms.txt · full text: https://hl-funding.thally.app/llms-full.txt
+- Any page as Markdown: append `.md` (e.g. https://hl-funding.thally.app/quickstart.md)
+- OpenAPI (with real examples): https://hl-funding.thally.app/openapi.yaml
+- Search: https://hl-funding.thally.app/api/search?q={query} · MCP: https://hl-funding.thally.app/api/mcp
+- Official reference: https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals
+
+---
+
+## Editing these docs (for agents working in the repository)
+
+- Pages are MDX in `src/content/`; every page needs `title` and
+  `description` frontmatter and must be listed in `docs.json`.
+- Site identity is `src/data/site.ts`; Thally Cloud settings override its
+  name and description on the managed site.
+- Files listed as framework-owned in `starter-release.json` are a generated
+  runtime snapshot. Do not edit them; framework updates arrive as PRs.
+- Run any example against the live API before publishing it, and update
+  `lastVerified` on pages you re-check.
+- Before pushing: `npm run check -- --ci`, `npm run typecheck`,
+  `npm run runtime-sources:build && npm run check:agents`, `npm run build`.
+- Never commit credentials.

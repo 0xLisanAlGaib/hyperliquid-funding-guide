@@ -50,18 +50,18 @@ export function summarize(history) {
 }
 
 // predictedFundings returns [coin, [[venue, {fundingRate, nextFundingTime,
-// fundingIntervalHours}], ...]]. Venues settle on different intervals
-// (Hyperliquid hourly, Binance/Bybit often 4h or 8h), so divide by the
-// interval before comparing.
+// fundingIntervalHours} | null], ...]]. Venues settle on different intervals
+// (Hyperliquid every hour, Binance and Bybit every 1, 4 or 8 hours depending
+// on the coin), so divide by the interval before comparing.
 export async function compareVenues(coin) {
   const all = await info({ type: 'predictedFundings' });
   const entry = all.find(([name]) => name === coin);
   if (!entry) return null;
   const out = {};
   for (const [venue, data] of entry[1]) {
-    if (!data) continue; // a venue may not list this coin
-    const hours = data.fundingIntervalHours ?? (venue === 'HlPerp' ? 1 : 8);
-    out[venue] = (Number(data.fundingRate) / hours) * HOURS_PER_YEAR * 100;
+    // Skip venues that don't list the coin (null) or don't report an interval.
+    if (!data || !data.fundingIntervalHours) continue;
+    out[venue] = (Number(data.fundingRate) / data.fundingIntervalHours) * HOURS_PER_YEAR * 100;
   }
   return out; // annualized %, per venue
 }

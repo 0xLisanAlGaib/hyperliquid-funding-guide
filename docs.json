@@ -51,5 +51,72 @@
       "tab": "Changelog",
       "href": "/changelog"
     }
-  ]
+  ],
+  "readiness": {
+    "topK": 3,
+    "goldenQuestions": [
+      {
+        "question": "How do I get the current funding rate for every Hyperliquid perp?",
+        "expect": [
+          "/quickstart"
+        ]
+      },
+      {
+        "question": "How do I annualize an hourly funding rate?",
+        "expect": [
+          "/introduction"
+        ]
+      },
+      {
+        "question": "Does positive funding mean longs pay shorts?",
+        "expect": [
+          "/introduction"
+        ]
+      },
+      {
+        "question": "Do I need an API key to read funding data?",
+        "expect": [
+          "/introduction",
+          "/quickstart"
+        ]
+      },
+      {
+        "question": "How do I get more than 500 funding history records?",
+        "expect": [
+          "/guides/funding-monitor"
+        ]
+      },
+      {
+        "question": "How do I compare Hyperliquid funding with Binance and Bybit?",
+        "expect": [
+          "/guides/funding-monitor"
+        ]
+      },
+      {
+        "question": "Why does fundingHistory return 500 with body null?",
+        "expect": [
+          "/guides/funding-monitor"
+        ]
+      },
+      {
+        "question": "How do I fix a 415 Content-Type error from the Info API?",
+        "expect": [
+          "/quickstart",
+          "/guides/funding-monitor"
+        ]
+      },
+      {
+        "question": "Why does my funding history start in May 2023?",
+        "expect": [
+          "/guides/funding-monitor"
+        ]
+      },
+      {
+        "question": "How do I alert when funding moves away from its average?",
+        "expect": [
+          "/guides/funding-monitor"
+        ]
+      }
+    ]
+  }
 }

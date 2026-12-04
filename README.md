@@ -18,6 +18,8 @@ node examples/funding-monitor.mjs ETH 30
 
 All examples were tested against the live API on 2026-12-04.
 
+**AI agents:** start with [`AGENTS.md`](AGENTS.md), also served at https://hl-funding.thally.app/AGENTS.md.
+
 ## Work on the docs locally
 
 ```bash

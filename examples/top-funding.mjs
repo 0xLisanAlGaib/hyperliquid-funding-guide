@@ -32,13 +32,13 @@ const rows = meta.universe
     };
   })
   .filter((r) => !r.delisted && r.openInterestUsd >= MIN_OPEN_INTEREST_USD)
-  .sort((a, b) => b.aprPct - a.aprPct)
+  .sort((a, b) => b.aprPct - a.aprPct || b.openInterestUsd - a.openInterestUsd) // ties: larger market first
   .slice(0, 10);
 
 console.table(
   rows.map((r) => ({
     coin: r.coin,
-    'hourly %': r.hourlyPct.toFixed(4),
+    'hourly %': r.hourlyPct.toFixed(5),
     'APR %': r.aprPct.toFixed(2),
     'open interest ($M)': (r.openInterestUsd / 1e6).toFixed(1),
   })),

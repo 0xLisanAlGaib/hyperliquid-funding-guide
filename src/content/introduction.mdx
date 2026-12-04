@@ -2,6 +2,7 @@
 title: Introduction
 description: Read Hyperliquid perpetual funding rates from the public API, with no key and no SDK.
 mode: home
+lastVerified: 2026-12-04
 ---
 
 <Hero
@@ -47,7 +48,7 @@ No account, API key, or wallet is needed to read this data.
 You should be comfortable running a command in a terminal and reading JSON.
 The examples use `curl` and plain Node.js 18+ with no dependencies.
 
-## Read a funding rate correctly
+## Read a funding rate correctly: units and who pays
 
 Three details cause most mistakes with this data:
 
@@ -64,6 +65,31 @@ Three details cause most mistakes with this data:
   premium is near zero. A rate at that value means the market is close to
   balanced, not that data is missing.
 </Tip>
+
+## Current, predicted, and settled rates
+
+The three endpoints return three different views of funding. Pick the one
+that matches your question:
+
+| You want | Use | Field |
+| --- | --- | --- |
+| The rate each market is running at right now | `metaAndAssetCtxs` | `funding` |
+| Hyperliquid next to Binance and Bybit, on the same basis | `predictedFundings` | `fundingRate` ÷ `fundingIntervalHours` |
+| What was actually paid in past hours | `fundingHistory` | `fundingRate` |
+
+The two live values, `funding` and the `HlPerp` entry of `predictedFundings`,
+usually match but can differ slightly because each is updated separately.
+On 2026-12-04 they differed for 65 of 235 markets, by small amounts in the cases checked. Use one
+consistently within a calculation. Only `fundingHistory` records settled
+payments.
+
+## Using an AI agent
+
+Point your agent at [`/AGENTS.md`](https://hl-funding.thally.app/AGENTS.md).
+It condenses this guide into the request bodies, unit rules, pagination
+rule, error table, and links to runnable scripts an agent needs to fetch
+funding data correctly on the first try. Every page is also available as
+Markdown by adding `.md` to its URL.
 
 ## Next steps
 

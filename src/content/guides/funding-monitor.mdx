@@ -1,6 +1,7 @@
 ---
 title: Build a funding monitor
 description: Page through Hyperliquid funding history, summarize it, and compare the live rate with Binance and Bybit.
+lastVerified: 2026-12-04
 ---
 
 The [quickstart](/quickstart) shows the funding rate right now. A single hour
@@ -23,9 +24,9 @@ ETH: last 30 days (720 hourly payments)
   mean APR         : 4.42 %
   hours longs paid : 76 %
 Predicted next funding, annualized:
-  BinPerp    8.30 %
+  BinPerp    9.52 %
   HlPerp     10.95 %
-  BybitPerp  9.10 %
+  BybitPerp  6.67 %
 ```
 
 ## Before you begin
@@ -66,8 +67,9 @@ hint. See [Troubleshooting](#troubleshooting).
 
 ## 2. Fetch the full history
 
-`fundingHistory` takes a `coin` and a `startTime` in milliseconds, and returns
-one record per hour:
+`fundingHistory` takes a `coin` and a `startTime` in milliseconds (plus an
+optional `endTime`, which defaults to now), and returns one record per hour,
+oldest first:
 
 ```json
 { "coin": "ETH", "fundingRate": "0.0000125", "premium": "-0.0001010427", "time": 1796392800036 }
@@ -130,15 +132,17 @@ In the example output, ETH averaged 4.42% APR while the current rate is
 
 ```json
 ["ETH", [
-  ["BinPerp",   { "fundingRate": "0.00007579",    "nextFundingTime": 1796400000000, "fundingIntervalHours": 8 }],
-  ["HlPerp",    { "fundingRate": "-0.0000088938", "nextFundingTime": 1796396400000, "fundingIntervalHours": 1 }],
-  ["BybitPerp", { "fundingRate": "0.0000831",     "nextFundingTime": 1796400000000, "fundingIntervalHours": 8 }]
+  ["BinPerp",   { "fundingRate": "0.00008695", "nextFundingTime": 1796428800000, "fundingIntervalHours": 8 }],
+  ["HlPerp",    { "fundingRate": "0.0000125",  "nextFundingTime": 1796410800000, "fundingIntervalHours": 1 }],
+  ["BybitPerp", { "fundingRate": "0.00006092", "nextFundingTime": 1796428800000, "fundingIntervalHours": 8 }]
 ]]
 ```
 
 These rates are **per settlement interval**, not per hour. Binance's
-0.0000758 every 8 hours is smaller per hour than it looks next to
-Hyperliquid's hourly rate. Divide by `fundingIntervalHours` before comparing:
+0.00008695 every 8 hours is about 0.0000109 per hour, less than
+Hyperliquid's 0.0000125, even though it looks seven times larger. Divide by
+`fundingIntervalHours` before comparing. This is the same moment as the
+sample output at the top of the page (9.52% vs 10.95%).
 
 ```js
 async function compareVenues(coin) {
@@ -147,24 +151,29 @@ async function compareVenues(coin) {
   if (!entry) return null;
   const out = {};
   for (const [venue, data] of entry[1]) {
-    if (!data) continue; // a venue may not list this coin
-    const hours = data.fundingIntervalHours ?? (venue === 'HlPerp' ? 1 : 8);
-    out[venue] = (Number(data.fundingRate) / hours) * HOURS_PER_YEAR * 100;
+    // Skip venues that don't list the coin (null) or don't report an interval.
+    if (!data || !data.fundingIntervalHours) continue;
+    out[venue] = (Number(data.fundingRate) / data.fundingIntervalHours) * HOURS_PER_YEAR * 100;
   }
   return out; // annualized %, per venue
 }
 ```
 
 <Note>
-  The official example response does not show `fundingIntervalHours`, but live
-  responses include it. The fallback of 8 hours covers older responses. Also,
-  some venue entries are `null` (for 53 of 235 coins when this guide was
-  written) because that exchange does not list the coin. The `continue` skips them.
+  Intervals differ by coin, not only by venue. On 2026-12-04, Binance settled
+  123 coins every 4 hours, 63 every 8 hours, and 3 every hour; Bybit's split
+  was similar. Never assume 8 hours. Two kinds of entry are skipped: `null`
+  entries (53 of 235 coins have at least one), where that exchange doesn't
+  list the coin, and 21 Binance entries that omit `fundingIntervalHours`
+  (the ones sampled all reported a rate of `"0.0"`). The official example
+  response doesn't show `fundingIntervalHours` at all.
 </Note>
 
 ## 5. Run the complete script
 
-Save the full script as `funding-monitor.mjs`:
+### The full script
+
+Save it as `funding-monitor.mjs`:
 
 ```js title="funding-monitor.mjs" expandable
 // funding-monitor.mjs
@@ -219,18 +228,18 @@ export function summarize(history) {
 }
 
 // predictedFundings returns [coin, [[venue, {fundingRate, nextFundingTime,
-// fundingIntervalHours}], ...]]. Venues settle on different intervals
-// (Hyperliquid hourly, Binance/Bybit often 4h or 8h), so divide by the
-// interval before comparing.
+// fundingIntervalHours} | null], ...]]. Venues settle on different intervals
+// (Hyperliquid every hour, Binance and Bybit every 1, 4 or 8 hours depending
+// on the coin), so divide by the interval before comparing.
 export async function compareVenues(coin) {
   const all = await info({ type: 'predictedFundings' });
   const entry = all.find(([name]) => name === coin);
   if (!entry) return null;
   const out = {};
   for (const [venue, data] of entry[1]) {
-    if (!data) continue; // a venue may not list this coin
-    const hours = data.fundingIntervalHours ?? (venue === 'HlPerp' ? 1 : 8);
-    out[venue] = (Number(data.fundingRate) / hours) * HOURS_PER_YEAR * 100;
+    // Skip venues that don't list the coin (null) or don't report an interval.
+    if (!data || !data.fundingIntervalHours) continue;
+    out[venue] = (Number(data.fundingRate) / data.fundingIntervalHours) * HOURS_PER_YEAR * 100;
   }
   return out; // annualized %, per venue
 }
@@ -268,6 +277,14 @@ if (typeof process !== 'undefined' && process.argv?.[1]?.endsWith('funding-monit
 }
 ```
 
+### Run it
+
+The same file is in the repository as
+[`examples/funding-monitor.mjs`](https://raw.githubusercontent.com/0xLisanAlGaib/hyperliquid-funding-guide/main/examples/funding-monitor.mjs).
+It targets Node.js: outside Node (a browser console or an agent's JavaScript
+sandbox), remove the `export` keywords and replace the last block with
+`await main()` and a hard-coded coin and day count.
+
 Run it with a coin and a number of days:
 
 ```bash
@@ -286,7 +303,7 @@ simple rule is to alert when the live rate is far from its recent average:
 import { getFundingHistory, summarize, compareVenues } from './funding-monitor.mjs';
 
 const s = summarize(await getFundingHistory('ETH', Date.now() - 7 * 86_400_000));
-const live = (await compareVenues('ETH')).HlPerp;
+const live = (await compareVenues('ETH')).HlPerp; // Hyperliquid's live predicted rate
 if (Math.abs(live - s.meanAprPct) > 20) {
   console.log(`ETH funding ${live.toFixed(1)}% APR vs 7-day mean ${s.meanAprPct.toFixed(1)}%`);
 }
@@ -303,10 +320,10 @@ Run it hourly with cron or any scheduler, since Hyperliquid settles funding ever
 | History starts in May 2023 no matter what you ask for | `startTime` was sent in **seconds** instead of milliseconds. The API accepts it and returns the oldest records | Use milliseconds: `Date.now()`, not `Date.now() / 1000`. |
 | `500` with body `null` | Unknown coin name | Coin names are case-sensitive and have no suffix: `ETH`, not `eth` or `ETH-PERP`. Copy names from `metaAndAssetCtxs`. |
 | History stops after about 20 days | 500-record cap per response | Paginate as in [step 2](#2-fetch-the-full-history). |
-| Venue comparison looks wrong by about 8× | Comparing per-interval rates | Divide by `fundingIntervalHours` as in [step 4](#4-compare-venues). |
+| Venue comparison looks wrong by 4× or 8× | Comparing per-interval rates | Divide by `fundingIntervalHours` as in [step 4](#4-compare-venues). Intervals vary by coin. |
 | `TypeError: Cannot read properties of null` in venue code | The venue does not list that coin | Skip `null` entries. |
 | A recent `startTime` returns `[]` | No settlement yet in that window | Funding settles on the hour. Use a window of at least one hour. |
-| Requests start failing under load | Rate limiting | Space out requests and cache `predictedFundings` (one call covers every coin). See Hyperliquid's [rate limits](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits). |
+| Requests start failing under load | Rate limiting: REST requests share a weight budget of 1200 per minute; most info requests cost 20, and `fundingHistory` adds weight for every 20 records returned | Cache `metaAndAssetCtxs` and `predictedFundings` (one call covers every coin) and space out history calls. A 45-day history for three coins is nine calls, well within budget. See Hyperliquid's [rate limits](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits). |
 
 ## Related
 

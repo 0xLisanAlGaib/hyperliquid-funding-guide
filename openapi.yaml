@@ -5,7 +5,8 @@ info:
   description: >-
     The three Info API request types used in this guide. Every request is a
     POST to /info with a JSON body; the `type` field selects the data. This is
-    an unofficial, partial description written for this guide. The full,
+    an unofficial, partial description written for this guide. Examples are
+    real responses captured on 2026-12-04 and trimmed. The full,
     authoritative reference is
     https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals
 servers:
@@ -23,7 +24,9 @@ paths:
       description: >-
         Returns a two-element array. Element 0 is market metadata
         (`universe`); element 1 is a list of live asset contexts in the same
-        order. `funding` is the hourly rate as a decimal string.
+        order, so `universe[i]` and `contexts[i]` describe the same market.
+        `funding` is the hourly rate as a decimal string; `openInterest` is in
+        coins, not USD. Skip markets where `isDelisted` is true.
       requestBody:
         required: true
         content:
@@ -34,17 +37,34 @@ paths:
                 type:
                   type: string
                   enum: [metaAndAssetCtxs]
-                  example: metaAndAssetCtxs
               required: [type]
+            example:
+              type: metaAndAssetCtxs
       responses:
         '200':
-          description: '[meta, assetContexts]'
+          description: '[meta, assetContexts], trimmed here to one market.'
           content:
             application/json:
               schema:
                 type: array
                 minItems: 2
                 maxItems: 2
+              example:
+                - universe:
+                    - name: BTC
+                      szDecimals: 5
+                      maxLeverage: 40
+                      marginTableId: 56
+                - - funding: '0.0000125'
+                    openInterest: '43500.7868800001'
+                    prevDayPx: '52809.0'
+                    dayNtlVlm: '10907232194.1398639679'
+                    premium: '-0.0002902814'
+                    oraclePx: '51674.0'
+                    markPx: '51658.0'
+                    midPx: '51658.5'
+                    impactPxs: ['51658.0', '51659.0']
+                    dayBaseVlm: '208506.1240400003'
         '415':
           description: 'Missing Content-Type: application/json header.'
   /info#fundingHistory:
@@ -56,6 +76,8 @@ paths:
         Returns hourly funding records from `startTime` (inclusive) to
         `endTime` or now. At most 500 records per response; page forward from
         the last `time` + 1. An unknown coin returns HTTP 500 with body `null`.
+        A `startTime` in seconds is accepted silently and returns the oldest
+        records (May 2023), so always send milliseconds.
       requestBody:
         required: true
         content:
@@ -66,23 +88,23 @@ paths:
                 type:
                   type: string
                   enum: [fundingHistory]
-                  example: fundingHistory
                 coin:
                   type: string
                   description: Case-sensitive coin name from metaAndAssetCtxs, e.g. ETH.
-                  example: ETH
                 startTime:
                   type: integer
                   description: Start time in milliseconds since epoch, inclusive.
-                  example: 1796385600000
                 endTime:
                   type: integer
                   description: End time in milliseconds, inclusive. Defaults to now.
-                  example: 1796396400000
               required: [type, coin, startTime]
+            example:
+              type: fundingHistory
+              coin: ETH
+              startTime: 1796385600000
       responses:
         '200':
-          description: Hourly funding records.
+          description: Hourly funding records, oldest first.
           content:
             application/json:
               schema:
@@ -90,6 +112,15 @@ paths:
                 maxItems: 500
                 items:
                   $ref: '#/components/schemas/FundingRecord'
+              example:
+                - coin: ETH
+                  fundingRate: '0.0000125'
+                  premium: '-0.000145318'
+                  time: 1796385600018
+                - coin: ETH
+                  fundingRate: '0.0000125'
+                  premium: '-0.0000812714'
+                  time: 1796389200057
         '422':
           description: Missing field or wrong type, e.g. `startTime` sent as a string.
         '500':
@@ -101,8 +132,10 @@ paths:
       summary: Predicted funding across venues
       description: >-
         Returns `[coin, [[venue, prediction | null], ...]]` for every coin.
-        Venues are HlPerp, BinPerp, and BybitPerp. Rates are per
-        `fundingIntervalHours`, so divide before comparing venues.
+        Venues are HlPerp, BinPerp, and BybitPerp. Each `fundingRate` is per
+        `fundingIntervalHours` (1 for Hyperliquid; 1, 4 or 8 on Binance and Bybit depending on the coin), so
+        divide by it before comparing venues. A venue entry is `null` when that
+        exchange does not list the coin.
       requestBody:
         required: true
         content:
@@ -113,17 +146,63 @@ paths:
                 type:
                   type: string
                   enum: [predictedFundings]
-                  example: predictedFundings
               required: [type]
+            example:
+              type: predictedFundings
       responses:
         '200':
-          description: Predictions per coin and venue.
+          description: Predictions per coin and venue, trimmed here to one coin.
           content:
             application/json:
               schema:
                 type: array
+                items:
+                  type: array
+                  description: '[coin, [[venue, prediction | null], ...]]'
+                  prefixItems:
+                    - type: string
+                      description: Coin name, e.g. ETH.
+                    - type: array
+                      items:
+                        type: array
+                        prefixItems:
+                          - type: string
+                            enum: [HlPerp, BinPerp, BybitPerp]
+                          - oneOf:
+                              - type: 'null'
+                              - $ref: '#/components/schemas/VenuePrediction'
+              example:
+                - - ETH
+                  - - - BinPerp
+                      - fundingRate: '0.00008695'
+                        nextFundingTime: 1796428800000
+                        fundingIntervalHours: 8
+                    - - HlPerp
+                      - fundingRate: '0.0000125'
+                        nextFundingTime: 1796410800000
+                        fundingIntervalHours: 1
+                    - - BybitPerp
+                      - fundingRate: '0.00006092'
+                        nextFundingTime: 1796428800000
+                        fundingIntervalHours: 8
 components:
   schemas:
+    VenuePrediction:
+      type: object
+      properties:
+        fundingRate:
+          type: string
+          description: Rate per settlement interval, as a decimal string.
+          example: '0.00008695'
+        nextFundingTime:
+          type: integer
+          description: Next settlement time in milliseconds.
+          example: 1796428800000
+        fundingIntervalHours:
+          type: integer
+          description: Hours per settlement (1, 4 or 8). Absent on some entries; skip those.
+          example: 8
+      required: [fundingRate, nextFundingTime]
     FundingRecord:
       type: object
       properties:
