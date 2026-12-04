@@ -4,17 +4,25 @@ description: Fetch the current funding rate for every Hyperliquid perp and rank 
 lastVerified: 2026-12-04
 ---
 
-In about five minutes you will make your first request to the Hyperliquid Info
-API, read one market's funding rate, then run a short script that ranks every
-liquid perp market by annualized funding.
+## What you'll achieve
 
-## Before you begin
+In about five minutes you will:
 
-- A terminal with `curl`. `jq` is optional but makes the JSON readable
-  (`brew install jq` or `sudo apt install jq`).
-- Node.js 18 or later for step 3. Check with `node --version`.
+- Make your first request to the Hyperliquid Info API.
+- Read one market's funding rate and convert it to a yearly rate.
+- Run a short script that ranks every liquid perp market by annualized funding.
 
-You do not need an account, an API key, or a wallet.
+## Tools you'll use
+
+- **[Hyperliquid Info API](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint)**: the public endpoint that serves
+  market data. No account, API key, or wallet needed.
+- **[curl](https://curl.se/docs/manpage.html)**: sends the first requests from
+  your terminal.
+- **[jq](https://jqlang.org/manual/)** (optional): makes the JSON readable.
+  Install with `brew install jq` or `sudo apt install jq`.
+- **[Node.js](https://nodejs.org/en/download) 18 or later**: runs the script in
+  step 3, using its built-in [`fetch`](https://nodejs.org/api/globals.html#fetch).
+  Check with `node --version`.
 
 ## Fetch and rank funding rates
 

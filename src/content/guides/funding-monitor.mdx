@@ -6,8 +6,16 @@ lastVerified: 2026-12-04
 
 The [quickstart](/quickstart) shows the funding rate right now. A single hour
 says little on its own: you want to know whether today's rate is high for that
-market, and whether Hyperliquid pays more or less than other venues. In this
-guide you build a small Node.js script that answers both questions.
+market, and whether Hyperliquid pays more or less than other venues.
+
+## What you'll achieve
+
+In about 20 minutes you will build a reusable Node.js script that:
+
+- Downloads a coin's full hourly funding history, past the API's 500-record limit.
+- Summarizes it: average hourly and annual rate, and how often longs paid.
+- Compares Hyperliquid with Binance and Bybit on the same hourly basis.
+- Feeds a simple alert when funding moves away from its recent average.
 
 When you finish, this command:
 
@@ -29,11 +37,19 @@ Predicted next funding, annualized:
   BybitPerp  6.67 %
 ```
 
-## Before you begin
+## Tools you'll use
 
-- Node.js 18 or later (`node --version`).
-- The [quickstart](/quickstart) completed, so you know the request shape and
-  what an hourly rate means.
+- **[Hyperliquid Info API](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals)**: the `fundingHistory` and
+  `predictedFundings` request types, within its
+  [rate limits](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits).
+- **[Node.js](https://nodejs.org/en/download) 18 or later**: built-in
+  [`fetch`](https://nodejs.org/api/globals.html#fetch), and
+  [ES modules](https://nodejs.org/api/esm.html) (`.mjs` files with `import`,
+  `export`, and top-level `await`). Check with `node --version`.
+- **A scheduler** (optional): cron or any job runner, for the alert.
+
+Complete the [quickstart](/quickstart) first, so you know the request shape
+and what an hourly rate means.
 
 ## 1. Wrap the API call
 
